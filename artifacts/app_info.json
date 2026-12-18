@@ -1,0 +1,11 @@
+{
+    "config": "C2",
+    "index_type": "Flat",
+    "embedding_model": "BAAI/bge-small-en-v1.5",
+    "chunk_size": 300,
+    "overlap": 50,
+    "query_prefix": "Represent this sentence for searching relevant passages: ",
+    "top_k": 5,
+    "faiss_vectors": 22916,
+    "chunk_rows": 22916
+}

@@ -1,0 +1,9 @@
+streamlit
+groq
+sentence-transformers
+faiss-cpu
+numpy
+pandas
+pyarrow
+scikit-learn
+scipy
