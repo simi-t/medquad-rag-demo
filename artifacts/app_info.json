@@ -1,6 +1,13 @@
 {
     "config": "C2",
-    "index_type": "Flat",
+    "available_indexes": [
+        "Flat",
+        "IVF-Flat",
+        "PQ",
+        "IVF-PQ",
+        "HNSW"
+    ],
+    "default_index": "Flat",
     "embedding_model": "BAAI/bge-small-en-v1.5",
     "chunk_size": 300,
     "overlap": 50,

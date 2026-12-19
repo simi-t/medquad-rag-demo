@@ -1,5 +1,6 @@
 
 import json
+import ast
 from pathlib import Path
 
 import faiss
@@ -35,7 +36,6 @@ st.caption(
 BASE_DIR = Path(__file__).resolve().parent
 ARTIFACTS_DIR = BASE_DIR / "artifacts"
 
-INDEX_PATH = ARTIFACTS_DIR / "selected.faiss"
 CHUNKS_PATH = ARTIFACTS_DIR / "chunks.parquet"
 CONFIG_PATH = ARTIFACTS_DIR / "selected_pipeline.json"
 INFO_PATH = ARTIFACTS_DIR / "app_info.json"
@@ -143,7 +143,37 @@ class BM25:
 
         return all_ids
 
+def get_source_url(value):
 
+    if isinstance(value, (list, tuple, np.ndarray)):
+        candidates = value
+
+    elif isinstance(value, str):
+        value = value.strip()
+
+        if not value:
+            return None
+
+        if value.startswith("["):
+            try:
+                parsed = ast.literal_eval(value)
+                candidates = parsed if isinstance(parsed, (list, tuple)) else [parsed]
+            except (ValueError, SyntaxError):
+                candidates = [value]
+        else:
+            candidates = [value]
+
+    else:
+        return None
+
+    for candidate in candidates:
+        if isinstance(candidate, str):
+            candidate = candidate.strip()
+
+            if candidate.startswith(("http://", "https://")):
+                return candidate
+
+    return None
 # --------------------------------------------------
 # 5. LOAD BGE EMBEDDING MODEL
 # --------------------------------------------------
@@ -157,9 +187,25 @@ def load_embedding_model():
     return model
 
 @st.cache_resource
+def load_faiss_index(index_type):
+
+    index_path = ARTIFACTS_DIR / f"C2_{index_type}.faiss"
+
+    index = faiss.read_index(str(index_path))
+
+    # Configure approximate index search parameters
+    if index_type in ["IVF-Flat", "IVF-PQ"]:
+        index.nprobe = 20
+
+    elif index_type == "HNSW":
+        index.hnsw.efSearch = 128
+
+    return index
+
+
+@st.cache_resource
 def load_retrieval_artifacts():
 
-    index = faiss.read_index(str(INDEX_PATH))
     chunks = pd.read_parquet(CHUNKS_PATH)
 
     bm25 = BM25(
@@ -168,8 +214,7 @@ def load_retrieval_artifacts():
         b=0.75
     )
 
-    return index, chunks, bm25
-
+    return chunks, bm25
 
 
 # --------------------------------------------------
@@ -295,7 +340,7 @@ def retrieve_passages(
         results.append({
             "text": chunk["text"],
             "source": chunk["source"],
-            "url": chunk["url"],
+            "url": get_source_url(chunk["url"]),
             "document_id": chunk["document_id"],
             "chunk_id": chunk["chunk_id"],
             "rrf_score": float(rrf_score),
@@ -382,12 +427,21 @@ with st.sidebar:
     st.subheader("Selected Retrieval Pipeline")
 
     config = load_config()
+    app_info = load_app_info()
+
+    selected_index_type = st.selectbox(
+        "Choose FAISS Index",
+        options=app_info["available_indexes"],
+        index=app_info["available_indexes"].index(
+            app_info["default_index"]
+        )
+    )
 
     st.write(f"**Configuration:** {config['config']}")
     st.write(f"**Embedding Model:** {config['embedding_model']}")
     st.write(f"**Chunk Size:** {config['chunk_size']}")
     st.write(f"**Chunk Overlap:** {config['overlap']}")
-    st.write(f"**Dense Index:** {config['dense_index']}")
+    st.write(f"**Dense Index:** {selected_index_type}")
     st.write(f"**Top K:** {config['top_k']}")
 
     st.divider()
@@ -419,7 +473,10 @@ try:
 
     with st.spinner("Loading retrieval components..."):
 
-        index, chunks, bm25 = load_retrieval_artifacts()
+        index = load_faiss_index(selected_index_type)
+
+        chunks, bm25 = load_retrieval_artifacts()
+
         embedding_model = load_embedding_model()
 
     st.success("Retrieval components loaded successfully.")
@@ -521,11 +578,11 @@ if st.button("Get Answer", type="primary"):
 
                     if passage["dense_similarity"] is not None:
                         st.caption(
-                            f"Dense Cosine Similarity: "
+                            f"FAISS Similarity Score: "
                             f"{passage['dense_similarity']:.4f}"
                         )
 
-                    if pd.notna(passage["url"]) and passage["url"]:
+                    if passage["url"]:
 
                         st.markdown(
                             f"[View Original Source]({passage['url']})"
